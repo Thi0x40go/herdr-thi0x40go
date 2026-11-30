@@ -37,11 +37,11 @@
 // todoSync), as `todo` does (its todo-defaults file).
 
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, TextareaState } from "gpui-base";
 import { agentTask } from "./agent-name.js";
 import { theme, exec, home, appHome, spaces, focused, shared, readTextFile, writeTextFile, watchFolder, knownAgents, run, notify, panes, hc, agents, setShared, openOverlay } from "herdr";
-import { MARK, hue, prioCol, normalizeCard, parseCards, cardsMatch, getTaskCard } from "./cards.js";
-import { pad, dayKey, today, loadFormat, fmtDate, fmtTime, readDayMonth, parseLine, parse, line, serialize, fileItems, dueWords, doneWords, overdue, dueKey, takeDue, suggest } from "./parser.js";
+import { hue, prioCol, normalizeCard, parseCards, cardsMatch, getTaskCard } from "./cards.js";
+import { pad, today, loadFormat, fmtDate, fmtTime, parse, serialize, dueWords, doneWords, overdue, takeDue, suggest } from "./parser.js";
 import { renderMarkdownBlock } from "./components/markdown.js";
 import { renderCreateModal } from "./components/create-modal.js";
 import { renderCardFilterModal } from "./components/filter-modal.js";
@@ -58,8 +58,7 @@ const DATA_DIR = ".local/share/herdr/todos"; // under home
 const XDG_DIR = 'printf %s "${XDG_DATA_HOME:+$XDG_DATA_HOME/herdr/todos}"';
 let dataDir = null;
 const DIR = () => dataDir ?? `${home()}/${DATA_DIR}`;
-// Crosses a to-do out of (or back into) a project's own TODO.md.
-const CROSS = () => `${appHome()}/mods/todos/todo-cross.py`;
+
 // The project you're in when its space is on another computer: its list, its
 // TODO.md and its agents are that computer's (findHere sets it).
 const HERE = { folder: null, machine: null };
@@ -120,17 +119,7 @@ done`;
 const THERE_WRITE = `${THERE_DIR}; f="$d/$1.md"; mkdir -p "$d" || exit 1
 if [ -e "$f" ]; then [ "$(cat "$f")" = "$(printf %s "$3")" ] || exit 3; elif [ -n "$4" ]; then exit 3; fi
 printf %s "$2" > "$f.tmp" && mv "$f.tmp" "$f"`;
-// todo-cross.py on the computer the folder is on (there: its text, run with -c).
-let crossText = null;
-const cross = async (folder, ...args) => {
-  const m = mOf(folder);
-  if (!m) return python(["-I", CROSS(), folder, ...args]).catch(() => null);
-  crossText ??= await readTextFile(CROSS()).catch(() => null);
-  if (!crossText) return null;
-  return exec("python3", ["-I", "-c", crossText, folder, ...args], onM(m)).catch(() => null);
-};
-// Sync on: what's added, edited or deleted here goes into the project's TODO.md too.
-const toFile = (folder, ...args) => (SYNCED.has(folder) ? cross(folder, ...args) : null);
+const toFile = () => {};
 // Each project's switches, kept in its list file ("<!-- log: off -->",
 // "<!-- sync: on -->"; `todo log|sync on|off` writes the same): Log, whether
 // agents add what's asked for (on unless off); Sync, whether the project's
@@ -159,6 +148,8 @@ export default class Todos extends View {
     this.filter = null;
     this.editing = null; // { slug, i }
     this.hover = null;
+    this.sel = new Map();
+    this.anchor = null;
     this.input = InputState.new({ placeholder: "Add a to-do (#project @when)" });
     this.typed = "";
     this.sugAt = 0;
@@ -197,17 +188,12 @@ export default class Todos extends View {
     this.startFor = null; // the to-do whose agent choices show
     this.agentChoices = [];
     cx.spawn(async (cx) => { this.agentChoices = (await knownAgents().catch(() => [])).filter((a) => a.installed); cx.notify(); });
-    this.sel = new Map(); // "slug:i" -> its text (a pick whose text moved is dropped)
-    this.anchor = null; // the last one picked, for Shift
-    this.fromFile = {}; // folder -> { file, items }
-    this.fileAt = {}; // folder -> when it was last read (ms)
-    this.fileStale = {}; // folder -> its list changed since TODO.md was read
     this.expanded = new Set();
     this.groupFilter = null;
     this.queueItems = [];
     cx.spawn(async (cx) => { await this.loadQueue(cx); });
     cx.timer.every(10000, (cx) => this.loadQueue(cx));
-    cx.timer.every(20000, (cx) => this.runQueueCron(cx));
+    cx.timer.every(30000, (cx) => this.runQueueCron(cx));
     this.subFor = null;
     this.subInput = InputState.new({ placeholder: "Add a subtask..." });
     this.subInput.on("submit", (_e, cx) => this.saveSub(cx));
@@ -859,55 +845,7 @@ export default class Todos extends View {
     return known.find((f) => match(f).includes(want)) ?? known.find((f) => match(f).some((x) => x.startsWith(want))) ?? null;
   }
 
-  // The project's TODO.md items (read once per folder, again every 15s).
-  readFile(folder, cx) {
-    if (!folder || Date.now() - (this.fileAt[folder] ?? 0) < 15000) return;
-    this.fileAt[folder] = Date.now();
-    this.fromFile[folder] ??= { file: null, items: [] };
-    cx.spawn(async (cx) => {
-      const r = await exec("sh", ["-c", TODO_FILE, "sh", folder], onM(mOf(folder))).catch(() => null);
-      const out = r?.stdout ?? "", nl = out.indexOf("\n");
-      const next = nl > 0 ? { file: out.slice(0, nl), items: fileItems(out.slice(nl + 1)) } : { file: null, items: [] };
-      const was = this.fileStale[folder];
-      this.fileStale[folder] = false;
-      if (was || JSON.stringify(next) !== JSON.stringify(this.fromFile[folder])) { this.fromFile[folder] = next; cx.notify(); }
-    });
-  }
 
-  // TODO.md items not on the list (open, done or hidden): the suggestions.
-  suggested(folder) {
-    const f = this.fromFile[folder];
-    if (!f?.items.length || this.fileStale[folder]) return { file: f?.file, items: [] };
-    const l = this.lists[keyOf(folder)];
-    const have = new Set([...(l?.items ?? []).map((x) => x.text.toLowerCase()), ...(l?.skipped ?? []).map((x) => x.toLowerCase())]);
-    return { file: f.file, items: f.items.filter((x) => !have.has(x.toLowerCase())) };
-  }
-
-  take(folder, texts, cx) {
-    const slug = keyOf(folder), l = this.lists[slug];
-    cx.spawn(async (cx) => this.write(slug, folder, [...(l?.items ?? []), ...texts.map((text) => ({ done: false, text, due: null, doneOn: null }))], cx));
-  }
-
-  // All, or only the project you're in (kept for next time); picks are dropped.
-  setMode(mode) {
-    this.mode = mode;
-    try { localStorage.setItem("todos.mode", mode); } catch {}
-    this.unpick();
-  }
-
-  // A TODO.md suggestion's ×: the line goes from TODO.md itself (gone from here at once).
-  dropFromFile(folder, text, cx) {
-    const f = this.fromFile[folder];
-    if (f) this.fromFile[folder] = { ...f, items: f.items.filter((x) => x !== text) };
-    cross(folder, "rm", text);
-    this.fileAt[folder] = 0;
-    cx.notify();
-  }
-
-  skip(folder, text, cx) {
-    const slug = keyOf(folder), l = this.lists[slug];
-    cx.spawn(async (cx) => this.write(slug, folder, l?.items ?? [], cx, [...(l?.skipped ?? []), text]));
-  }
 
   // A TODO.md suggestion straight to an agent: on the list first, then started.
   startFromFile(a, folder, text, cx, running = null) {
@@ -1183,8 +1121,27 @@ export default class Todos extends View {
   }
 
 
+  getDetailTask() {
+    if (!this.detailTask) return null;
+    const { slug, text, i } = this.detailTask;
+    const list = this.lists[slug];
+    if (!list?.items) return null;
+    if (list.items[i]?.text === text) {
+      return { task: list.items[i], slug, i, folder: list.folder };
+    }
+    const realIdx = list.items.findIndex((item) => item.text === text);
+    if (realIdx >= 0) {
+      this.detailTask.i = realIdx;
+      return { task: list.items[realIdx], slug, i: realIdx, folder: list.folder };
+    }
+    if (i < list.items.length) {
+      return { task: list.items[i], slug, i, folder: list.folder };
+    }
+    return null;
+  }
+
   openDetailModal(x, cx) {
-    this.detailTask = { slug: x.slug, i: x.i };
+    this.detailTask = { slug: x.slug, text: x.text, i: x.i };
     this.modalTitleInput.set_value(x.text || "");
     this.modalDescInput.set_value(x.description || "");
     this.modalEditingTitle = false;
@@ -1287,6 +1244,7 @@ export default class Todos extends View {
   }
 
   async runQueueCron(cx) {
+    if (!this.queueItems || !this.queueItems.some((it) => it.status === "queued")) return;
     await exec("todo", ["queue", "cron"]).catch(async () => {
       await python([`${appHome()}/mods/todos/todo_engine.py`, "queue", "cron"]).catch(() => null);
     });
@@ -1295,26 +1253,29 @@ export default class Todos extends View {
   }
 
   navModalPrev(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
-    const items = this.lists[slug]?.items ?? [];
-    if (i > 0) {
-      this.openDetailModal({ ...items[i - 1], slug, i: i - 1 }, cx);
+    if (!this.detailTask || !this._currentVisibleTasks?.length) return;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const curIdx = this._currentVisibleTasks.findIndex((x) => x.slug === cur.slug && x.text === cur.task.text);
+    if (curIdx > 0) {
+      this.openDetailModal(this._currentVisibleTasks[curIdx - 1], cx);
     }
   }
 
   navModalNext(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
-    const items = this.lists[slug]?.items ?? [];
-    if (i < items.length - 1) {
-      this.openDetailModal({ ...items[i + 1], slug, i: i + 1 }, cx);
+    if (!this.detailTask || !this._currentVisibleTasks?.length) return;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const curIdx = this._currentVisibleTasks.findIndex((x) => x.slug === cur.slug && x.text === cur.task.text);
+    if (curIdx >= 0 && curIdx < this._currentVisibleTasks.length - 1) {
+      this.openDetailModal(this._currentVisibleTasks[curIdx + 1], cx);
     }
   }
 
   saveModalTitle(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const val = this.modalTitleInput.value().trim();
     if (!val) return;
     this.modalEditingTitle = false;
@@ -1324,16 +1285,18 @@ export default class Todos extends View {
   }
 
   saveModalDesc(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const val = (this.modalDescTextarea ? this.modalDescTextarea.value() : this.modalDescInput.value()).trim();
     this.modalEditingDesc = false;
     this.change(slug, (items) => items.map((it, idx) => (idx === i ? { ...it, description: val } : it)), cx);
   }
 
   saveModalGroup(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const val = this.modalGroupInput.value().trim().toUpperCase().replace(/^#/, "");
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
@@ -1447,8 +1410,9 @@ export default class Todos extends View {
   }
 
   setModalPrio(prio, cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
         const meta = { ...(it.meta ?? {}), priority: prio };
@@ -1459,8 +1423,9 @@ export default class Todos extends View {
   }
 
   saveModalSub(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const text = this.modalSubInput.value().trim();
     if (!text) return;
     this.modalSubInput.set_value("");
@@ -1474,8 +1439,9 @@ export default class Todos extends View {
   }
 
   toggleModalSub(subIdx, cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
         const nextSubs = it.subtasks.map((sub, sj) => (sj === subIdx ? { ...sub, done: !sub.done, doneOn: sub.done ? null : stamp() } : sub));
@@ -1486,8 +1452,9 @@ export default class Todos extends View {
   }
 
   deleteModalSub(subIdx, cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
         const nextSubs = it.subtasks.filter((_, sj) => sj !== subIdx);
@@ -1498,8 +1465,9 @@ export default class Todos extends View {
   }
 
   saveModalLink(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const url = this.modalLinkUrlInput.value().trim();
     if (!url) return;
     const name = this.modalLinkNameInput.value().trim() || "link";
@@ -1516,8 +1484,9 @@ export default class Todos extends View {
   }
 
   deleteModalLink(linkIdx, cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
         const urls = (it.urls ?? []).filter((_, uj) => uj !== linkIdx);
@@ -1529,8 +1498,9 @@ export default class Todos extends View {
   }
 
   saveModalTag(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     const tag = this.modalTagInput.value().trim().replace(/^#/, "");
     if (!tag) return;
     this.modalTagInput.set_value("");
@@ -1545,8 +1515,9 @@ export default class Todos extends View {
   }
 
   deleteModalTag(tag, cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i, task } = cur;
     this.change(slug, (items) => items.map((it, idx) => {
       if (idx === i) {
         const tags = (it.tags ?? []).filter((t) => t !== tag);
@@ -1558,26 +1529,18 @@ export default class Todos extends View {
   }
 
   toggleModalTaskDone(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
-    const item = this.lists[slug]?.items[i];
-    const folder = this.lists[slug]?.folder;
-    if (!item) return;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i } = cur;
     this.change(slug, (items) => items.map((y, j) => (j === i ? { ...y, done: !y.done, doneOn: y.done ? null : stamp() } : y)), cx);
-    if (folder) {
-      cross(folder, item.done ? "undo" : "done", item.text);
-      this.fileAt[folder] = 0;
-    }
   }
 
   deleteModalTask(cx) {
-    if (!this.detailTask) return;
-    const { slug, i } = this.detailTask;
-    const item = this.lists[slug]?.items[i];
-    const folder = this.lists[slug]?.folder;
+    const cur = this.getDetailTask();
+    if (!cur) return;
+    const { slug, i } = cur;
     this.closeDetailModal(cx);
     this.change(slug, (items) => items.filter((_, j) => j !== i), cx);
-    if (folder && item) toFile(folder, "rm", item.text);
   }
 
 
@@ -1751,12 +1714,11 @@ export default class Todos extends View {
     const list = allGroupedOpen;
     const done = doneToday;
     this.visible = [...list, ...done.slice(0, this.doneShown ?? 5)];
+    this._currentVisibleTasks = this.visible;
     const picks = this.picked();
     if (picks.length !== this.sel.size) { this.sel = new Map(picks.map((x) => [`${x.slug}:${x.i}`, x.text])); if (!picks.length) this.unpick(); }
     const now = new Date();
     const focusFolder = this.filter ? this.lists[this.filter]?.folder ?? this.here : this.here;
-    if (focusFolder) this.readFile(focusFolder, cx);
-    const fromFile = focusFolder ? this.suggested(focusFolder) : { items: [] };
     this.sugs = this.typed && this.typed !== this.sugOff ? suggest(this.typed, this.projectChoices(t)) : [];
     if (this.sugAt >= this.sugs.length) this.sugAt = 0;
 
@@ -1805,8 +1767,6 @@ export default class Todos extends View {
           .on_click((e, cx) => {
             if (multi(e) && this.filter) return;
             this.change(x.slug, (items) => items.map((y, j) => (j === x.i ? { ...y, done: !y.done, doneOn: y.done ? null : stamp() } : y)), cx);
-            cross(x.folder, x.done ? "undo" : "done", x.text);
-            this.fileAt[x.folder] = 0;
           }))
         // Conteúdo em 2 linhas responsivo
         .child(
@@ -1855,7 +1815,6 @@ export default class Todos extends View {
                       .hover((s) => s.bg(t.raised)).tooltip("Excluir tarefa")
                       .on_click((_e, cx) => {
                         this.change(x.slug, (items) => items.filter((_, j) => j !== x.i), cx);
-                        toFile(x.folder, "rm", x.text);
                       })
                       .child(svg("mods/workspace-chrome/x.svg").size(10).text_color(t.muted)))
                 ))
@@ -2377,25 +2336,6 @@ export default class Todos extends View {
                   div().px(8).py(10).text_size(12).text_color(t.dim).child(`Todas as tarefas de ${effectiveCards.map(c => "#" + c).join(", ")} foram concluídas!`)
                 )
               )
-              .when(fromFile.items.length > 0, (fileEl) => fileEl
-                .child(section("file", `Do arquivo ${fromFile.file}`, fromFile.items.length, !this.fileFolded, () => { this.fileFolded = !this.fileFolded; },
-                  div().id("take-all").px(5).rounded(4).cursor_pointer().hover((x) => x.bg(t.raised).text_color(t.foreground)).child("Adicionar todas")
-                    .on_click((_e, cx) => { cx.stop_propagation(); this.take(focusFolder, fromFile.items, cx); })))
-                .children(this.fileFolded ? [] : fromFile.items.flatMap((text, i) => [h_flex().id(`file-${i}`).min_h(30).px(8).gap(8).items_center().rounded(8).hover((x) => x.bg(t.hover))
-                  .on_hover((on, cx) => { const k = `file:${i}`; this.hover = on ? k : this.hover === k ? null : this.hover; cx.notify(); })
-                  .child(div().id(`take-${i}`).size(14).flex_none().rounded(7).border_1().border_color(t.input).cursor_pointer()
-                    .flex().items_center().justify_center().hover((x) => x.border_color(this.color(focusFolder, t)))
-                    .child(svg("mods/workspace-chrome/plus.svg").size(9).text_color(t.muted))
-                    .on_click((_e, cx) => this.take(focusFolder, [text], cx)))
-                  .child(div().flex_1().min_w(0).text_size(13).line_height("18px").text_color(t.muted).when(this.hover !== `file:${i}`, (fel) => fel.truncate()).when(this.hover === `file:${i}`, (fel) => fel.whitespace_normal().py(5)).child(text))
-                  .when((this.hover === `file:${i}` || this.startFor === `file:${i}`) && this.agentChoices.length > 0, (fel) => fel.child(div().id(`fstart-${i}`).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-                    .when(this.startFor === `file:${i}`, (fel2) => fel2.bg(t.selected))
-                    .hover((x) => x.bg(t.raised)).on_click((_e, cx) => { this.pickOpen = false; this.startFor = this.startFor === `file:${i}` ? null : `file:${i}`; cx.notify(); })
-                    .child(svg("mods/todos/assets/bot.svg").size(12).text_color(t.muted))))
-                  .when(this.hover === `file:${i}`, (fel) => fel.child(div().id(`skip-${i}`).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
-                    .hover((x) => x.bg(t.raised)).tooltip(`Remover de ${fromFile.file ?? "TODO.md"}`).on_click((_e, cx) => this.dropFromFile(focusFolder, text, cx))
-                    .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(t.muted)))),
-                  ...(this.startFor === `file:${i}` ? [starter({ text, folder: focusFolder }, (a, cx, running) => this.startFromFile(a, focusFolder, text, cx, running))] : [])])))
               .when(done.length > 0, (doneEl) => doneEl
                 .child(section("done", "Concluídas", done.length, !this.doneFolded, () => { this.doneFolded = !this.doneFolded; },
                   div().id("done-clear").px(5).rounded(4).cursor_pointer().text_color(this.clearArmed ? t.ansi1 : t.dim).hover((s) => s.bg(t.raised).text_color(t.foreground))
@@ -2415,6 +2355,6 @@ export default class Todos extends View {
       )
       .when(Boolean(this.showCardFilterModal), (el) => el.child(this.renderCardFilterModal(t, cx)))
       .when(Boolean(this.showCreateModal), (el) => el.child(this.renderCreateModal(t, cx)))
-      .when(Boolean(!this.showCreateModal && !this.showCardFilterModal && this.detailTask && this.lists[this.detailTask.slug]?.items?.[this.detailTask.i]), (el) => el.child(this.renderDetailModal(t, cx)));
+      .when(Boolean(!this.showCreateModal && !this.showCardFilterModal && this.getDetailTask()), (el) => el.child(this.renderDetailModal(t, cx)));
   }
 }

@@ -6,13 +6,12 @@ import { renderMarkdownBlock } from "./markdown.js";
 
 export function renderDetailModal(todos, t, cx) {
   if (!todos.detailTask) return div();
-  const { slug, i } = todos.detailTask;
-  const task = todos.lists[slug]?.items[i];
-  if (!task) {
+  const cur = todos.getDetailTask();
+  if (!cur) {
     todos.detailTask = null;
     return null;
   }
-  const folder = todos.lists[slug]?.folder;
+  const { slug, i, task, folder } = cur;
   const key = `${slug}:${i}`;
   const prios = [
     { id: "Critical", label: "Crítica", col: "#ef4444" },
@@ -25,6 +24,14 @@ export function renderDetailModal(todos, t, cx) {
   const subDone = subtasks.filter((s) => s.done).length;
   const subTotal = subtasks.length;
   const pct = subTotal > 0 ? Math.round((subDone / subTotal) * 100) : 0;
+
+  const visTasks = todos._currentVisibleTasks ?? [];
+  const visIdx = visTasks.findIndex((x) => x.slug === slug && x.text === task.text);
+  const hasVis = visIdx >= 0;
+  const canPrev = hasVis ? visIdx > 0 : i > 0;
+  const canNext = hasVis ? visIdx < visTasks.length - 1 : i < (todos.lists[slug]?.items ?? []).length - 1;
+  const numDisplay = hasVis ? `#${visTasks[visIdx]?.displayIndex ?? (visIdx + 1)}` : `#${i + 1}`;
+  const posDisplay = hasVis ? `${visIdx + 1}/${visTasks.length}` : `${i + 1}/${(todos.lists[slug]?.items ?? []).length}`;
 
   return div()
     .id("detail-modal-drawer")
@@ -68,7 +75,7 @@ export function renderDetailModal(todos, t, cx) {
             .child(div().text_size(12).font_semibold().text_color(t.accent).child("Voltar")),
         )
         .child(div().w(1).h(16).bg(t.border))
-        .child(div().font_semibold().text_size(12.5).child(`Tarefa #${i + 1}`))
+        .child(div().font_semibold().text_size(12.5).child(`Tarefa ${numDisplay}`))
         .when(Boolean(folder || task.meta?.repo), (el) =>
           el.child(
             h_flex()
@@ -107,14 +114,14 @@ export function renderDetailModal(todos, t, cx) {
                 .items_center()
                 .justify_center()
                 .tooltip("Tarefa anterior")
-                .when(i > 0, (b) =>
+                .when(canPrev, (b) =>
                   b
                     .cursor_pointer()
                     .hover((s) => s.bg(t.raised))
                     .on_click((_e, cx) => todos.navModalPrev(cx))
                     .child(svg("mods/workspace-chrome/chevron-left.svg").size(12).text_color(t.foreground)),
                 )
-                .when(i <= 0, (b) =>
+                .when(!canPrev, (b) =>
                   b.opacity(0.3).child(svg("mods/workspace-chrome/chevron-left.svg").size(12).text_color(t.muted)),
                 ),
             )
@@ -124,7 +131,7 @@ export function renderDetailModal(todos, t, cx) {
                 .font_family("JetBrains Mono")
                 .text_color(t.dim)
                 .px(4)
-                .child(`${i + 1}/${(todos.lists[slug]?.items ?? []).length}`),
+                .child(posDisplay),
             )
             .child(
               div()
@@ -135,14 +142,14 @@ export function renderDetailModal(todos, t, cx) {
                 .items_center()
                 .justify_center()
                 .tooltip("Próxima tarefa")
-                .when(i < (todos.lists[slug]?.items ?? []).length - 1, (b) =>
+                .when(canNext, (b) =>
                   b
                     .cursor_pointer()
                     .hover((s) => s.bg(t.raised))
                     .on_click((_e, cx) => todos.navModalNext(cx))
                     .child(svg("mods/workspace-chrome/chevron-right.svg").size(12).text_color(t.foreground)),
                 )
-                .when(i >= (todos.lists[slug]?.items ?? []).length - 1, (b) =>
+                .when(!canNext, (b) =>
                   b.opacity(0.3).child(svg("mods/workspace-chrome/chevron-right.svg").size(12).text_color(t.muted)),
                 ),
             ),
