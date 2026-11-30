@@ -249,7 +249,7 @@ export function renderDetailModal(todos, t, cx) {
                             todos.modalTitleInput.set_value(task.text || "");
                             cx.notify();
                           })
-                          .child(svg("mods/todos/edit.svg").size(12).text_color(t.muted)),
+                          .child(svg("mods/todos/assets/edit.svg").size(12).text_color(t.muted)),
                       ),
                   ),
                 )
@@ -541,7 +541,7 @@ export function renderDetailModal(todos, t, cx) {
                         todos.modalDescTextarea.set_value(task.description || "");
                         cx.notify();
                       })
-                      .child(svg("mods/todos/edit.svg").size(10).text_color(t.accent))
+                      .child(svg("mods/todos/assets/edit.svg").size(10).text_color(t.accent))
                       .child(div().text_size(11).text_color(t.accent).child("Editar")),
                   ),
                 ),
@@ -674,7 +674,7 @@ export function renderDetailModal(todos, t, cx) {
                         todos.modalDescTextarea.set_value("");
                         cx.notify();
                       })
-                      .child(svg("mods/todos/edit.svg").size(11).text_color(t.muted))
+                      .child(svg("mods/todos/assets/edit.svg").size(11).text_color(t.muted))
                       .child(
                         div()
                           .text_size(11.5)
@@ -856,7 +856,7 @@ export function renderDetailModal(todos, t, cx) {
                             .on_click((_e, _cx) => {
                               exec("xdg-open", [u.url]).catch(() => null);
                             })
-                            .child(svg("mods/todos/link.svg").size(11).text_color(t.ansi4))
+                            .child(svg("mods/todos/assets/link.svg").size(11).text_color(t.ansi4))
                             .child(div().text_size(11.5).text_color(t.ansi4).child(u.name || "link")),
                         )
                         .child(
@@ -1026,7 +1026,7 @@ export function renderDetailModal(todos, t, cx) {
               }
               cx.notify();
             })
-            .child(svg("mods/todos/trash.svg").size(14).text_color(todos.modalDeleteArmed ? t.ansi1 : t.muted))
+            .child(svg("mods/todos/assets/trash.svg").size(14).text_color(todos.modalDeleteArmed ? t.ansi1 : t.muted))
             .when(todos.modalDeleteArmed, (b) =>
               b.child(div().text_size(11).font_semibold().text_color(t.ansi1).child("Confirmar?")),
             ),
@@ -1053,7 +1053,7 @@ export function renderDetailModal(todos, t, cx) {
                 todos.startFor = key;
                 cx.notify();
               })
-              .child(svg("mods/todos/bot.svg").size(13).text_color(t.accent))
+              .child(svg("mods/todos/assets/bot.svg").size(13).text_color(t.accent))
               .child(div().text_size(11.5).font_semibold().text_color(t.accent).child("Executar Agente"))
               .child(svg("mods/workspace-chrome/chevron-right.svg").size(10).text_color(t.accent)),
           ),
@@ -1087,7 +1087,7 @@ export function renderDetailModal(todos, t, cx) {
                   await todos.enqueueTask(task, cx);
                 }
               })
-              .child(svg("mods/todos/sync.svg").size(12).text_color(isQueued ? t.ansi3 : t.muted))
+              .child(svg("mods/todos/assets/sync.svg").size(12).text_color(isQueued ? t.ansi3 : t.muted))
               .child(
                 div()
                   .text_size(11.5)
@@ -1113,7 +1113,7 @@ export function renderDetailModal(todos, t, cx) {
             .hover((s) => s.bg(task.done ? t.hover : t.ansi2 + "38"))
             .on_click((_e, cx) => todos.toggleModalTaskDone(cx))
             .child(
-              svg(task.done ? "mods/todos/sync.svg" : "mods/workspace-chrome/check.svg")
+              svg(task.done ? "mods/todos/assets/sync.svg" : "mods/workspace-chrome/check.svg")
                 .size(12)
                 .text_color(task.done ? t.muted : t.ansi2),
             )

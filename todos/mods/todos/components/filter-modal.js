@@ -153,7 +153,7 @@ export function renderCardFilterModal(todos, t, cx) {
                   cx.stop_propagation();
                   todos.deleteUnusedCard(c.name, cx);
                 })
-                .child(svg("mods/todos/trash.svg").size(11).text_color(t.ansi1))
+                .child(svg("mods/todos/assets/trash.svg").size(11).text_color(t.ansi1))
                 .child(div().text_size(10.5).font_bold().text_color(t.ansi1).child("Excluir?"))
                 .child(
                   div()
@@ -193,7 +193,7 @@ export function renderCardFilterModal(todos, t, cx) {
                     }
                   });
                 })
-                .child(svg("mods/todos/trash.svg").size(12).text_color(t.dim))
+                .child(svg("mods/todos/assets/trash.svg").size(12).text_color(t.dim))
         )
       );
   };
@@ -274,7 +274,7 @@ export function renderCardFilterModal(todos, t, cx) {
           h_flex()
             .gap(6)
             .items_center()
-            .child(svg("mods/todos/tag.svg").size(14).text_color(t.accent))
+            .child(svg("mods/todos/assets/tag.svg").size(14).text_color(t.accent))
             .child(div().font_semibold().text_size(13).child("Gerenciador de Cards / Visualização")),
         )
         .child(div().flex_1())
@@ -312,7 +312,7 @@ export function renderCardFilterModal(todos, t, cx) {
             .bg(t.raised)
             .items_center()
             .gap(6)
-            .child(svg("mods/todos/tag.svg").size(13).text_color(t.dim))
+            .child(svg("mods/todos/assets/tag.svg").size(13).text_color(t.dim))
             .child(
               Input.new(todos.modalCardSearchInput)
                 .flex_1()
@@ -393,7 +393,7 @@ export function renderCardFilterModal(todos, t, cx) {
                   todos.modalSelectedCards = new Set(spaceLinkedCards);
                   cx.notify();
                 })
-                .child(svg("mods/todos/star.svg").size(10).text_color(t.accent))
+                .child(svg("mods/todos/assets/star.svg").size(10).text_color(t.accent))
                 .child(div().text_size(11).font_medium().text_color(t.foreground).child("Apenas Cards deste Space")),
             )
             .when(selectedCount > 0, (el) =>
@@ -489,7 +489,7 @@ export function renderCardFilterModal(todos, t, cx) {
             .gap(8)
             .items_center()
             .child(
-              btn("btn-modal-reset-space", "Redefinir para o Space", false, (_e, cx) => todos.resetCardFilterToSpace(cx), "mods/todos/star.svg"),
+              btn("btn-modal-reset-space", "Redefinir para o Space", false, (_e, cx) => todos.resetCardFilterToSpace(cx), "mods/todos/assets/star.svg"),
             )
             .child(
               btn("btn-modal-cancel", "Cancelar", false, (_e, cx) => todos.closeCardFilterModal(cx)),

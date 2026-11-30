@@ -1771,12 +1771,12 @@ export default class Todos extends View {
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { fn(); this.unpick(); cx.notify(); })
         .when(Boolean(isStar), (el) =>
-          el.child(svg("mods/todos/star.svg").size(11).flex_none().text_color(on ? t.accent : (color ?? t.accent)))
+          el.child(svg("mods/todos/assets/star.svg").size(11).flex_none().text_color(on ? t.accent : (color ?? t.accent)))
         )
         .child(div().font_semibold().text_color(color ?? (on ? t.foreground : t.muted)).child(label))
         .when(n != null, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(n))))
-        .when(Boolean(o?.log), (el) => el.child(svg("mods/todos/log.svg").size(11).flex_none().text_color(t.dim)))
-        .when(Boolean(o?.sync), (el) => el.child(svg("mods/todos/sync.svg").size(11).flex_none().text_color(t.dim)));
+        .when(Boolean(o?.log), (el) => el.child(svg("mods/todos/assets/log.svg").size(11).flex_none().text_color(t.dim)))
+        .when(Boolean(o?.sync), (el) => el.child(svg("mods/todos/assets/sync.svg").size(11).flex_none().text_color(t.dim)));
     };
 
     // A to-do, as the sidebar's agent rows: its circle, the text on one line
@@ -1843,13 +1843,13 @@ export default class Todos extends View {
                     .child(div().id(`act-modal-${key}`).size(20).flex().items_center().justify_center().rounded(5).cursor_pointer()
                       .hover((s) => s.bg(t.accent + "22")).tooltip("Ver detalhes da tarefa (↗)")
                       .on_click((_e, cx) => this.openDetailModal(x, cx))
-                      .child(svg("mods/todos/arrow-up-right.svg").size(12).text_color(t.accent)))
+                      .child(svg("mods/todos/assets/arrow-up-right.svg").size(12).text_color(t.accent)))
                     .when(this.agentChoices.length > 0 && !x.done, (el) => el.child(
                       div().id(`start-${key}`).size(20).flex().items_center().justify_center().rounded(5).cursor_pointer()
                         .when(this.startFor === key, (el) => el.bg(t.selected))
                         .hover((s) => s.bg(t.raised)).tooltip("Executar agente")
                         .on_click((_e, cx) => { this.pickOpen = false; this.startFor = this.startFor === key ? null : key; cx.notify(); })
-                        .child(svg("mods/todos/bot.svg").size(11).text_color(t.muted))
+                        .child(svg("mods/todos/assets/bot.svg").size(11).text_color(t.muted))
                     ))
                     .child(div().id(`del-${key}`).size(20).flex().items_center().justify_center().rounded(5).cursor_pointer()
                       .hover((s) => s.bg(t.raised)).tooltip("Excluir tarefa")
@@ -1916,7 +1916,7 @@ export default class Todos extends View {
     // agent (the one you were last in, else the latest one in that project), or
     // New agent, of the kind the pill shows (click it to pick; kept for next time).
     const icon = (a, size = 13) => (a?.icon ? (a.tint ? svg(a.icon).size(size).flex_none().text_color(t.foreground) : image(a.icon).w(size).h(size).flex_none())
-      : svg("mods/todos/bot.svg").size(size).flex_none().text_color(t.muted));
+      : svg("mods/todos/assets/bot.svg").size(size).flex_none().text_color(t.muted));
     const option = (id, fn, kids) => h_flex().id(id).h(26).px(7).gap(7).items_center().rounded(5).cursor_pointer()
       .text_size(12).text_color(t.foreground).hover((s) => s.bg(t.hover))
       .on_click((_e, cx) => { fn(cx); cx.notify(); }).children(kids);
@@ -1977,7 +1977,7 @@ export default class Todos extends View {
             .child(act("pick-clear", null, "Cancel", () => this.unpick(), t.dim)))
           .child(h_flex().flex_wrap().justify_between().gap(2).items_center()
           .child(act("pick-tick", "mods/workspace-chrome/check.svg", allDone ? "Mark not done" : "Mark done", (cx) => this.tickPicked(cx), null, true))
-          .when(open.length > 0 && this.agentChoices.length > 0, (el) => el.child(act("pick-send", "mods/todos/bot.svg", "Send to agent", () => { this.pickOpen = false; this.startFor = this.startFor === "sel" ? null : "sel"; }, null, true)))
+          .when(open.length > 0 && this.agentChoices.length > 0, (el) => el.child(act("pick-send", "mods/todos/assets/bot.svg", "Send to agent", () => { this.pickOpen = false; this.startFor = this.startFor === "sel" ? null : "sel"; }, null, true)))
           .child(act("pick-del", "mods/workspace-chrome/x.svg", this.delArmed ? `Delete ${picks.length}? Click again` : "Delete", (cx) => {
             if (this.delArmed) { this.delArmed = false; return this.deletePicked(cx); }
             this.delArmed = true; cx.spawn(async (cx) => { await cx.sleep(3000); this.delArmed = false; cx.notify(); });
@@ -2086,7 +2086,7 @@ export default class Todos extends View {
             .bg(t.raised + "55")
             .border_1()
             .border_color(t.border)
-            .child(svg("mods/todos/tag.svg").size(12).text_color(t.ansi6))
+            .child(svg("mods/todos/assets/tag.svg").size(12).text_color(t.ansi6))
             .child(
               div()
                 .font_bold()
@@ -2186,9 +2186,9 @@ export default class Todos extends View {
                   .hover((s) => s.bg(t.ansi4 + "38"))
                   .tooltip("Filtro de cards ativo (clique para gerenciar)")
                   .on_click((_e, cx) => this.openCardFilterModal(cx))
-                  .child(svg("mods/todos/tag.svg").size(11).text_color(t.ansi4))
+                  .child(svg("mods/todos/assets/tag.svg").size(11).text_color(t.ansi4))
                   .child(div().text_size(11.5).font_bold().text_color(t.ansi4).child(`Visualizando ${effectiveCards.length} ${effectiveCards.length === 1 ? "Card" : "Cards"}`))
-                  .child(svg("mods/todos/arrow-up.svg").size(9).text_color(t.ansi4))
+                  .child(svg("mods/todos/assets/arrow-up.svg").size(9).text_color(t.ansi4))
               )
             )
             .when(this.customCardFilter === null && linkedCards.length > 0, (b) =>
@@ -2203,9 +2203,9 @@ export default class Todos extends View {
                         .hover((s) => s.bg(t.accent + "33").border_color(t.accent))
                         .tooltip(`Card atribuído: #${c} (clique para gerenciar cards)`)
                         .on_click((_e, cx) => this.openCardFilterModal(cx))
-                        .child(svg("mods/todos/star.svg").size(11).text_color(t.accent))
+                        .child(svg("mods/todos/assets/star.svg").size(11).text_color(t.accent))
                         .child(div().text_size(11.5).font_bold().text_color(t.accent).child(`#${c}`))
-                        .child(svg("mods/todos/arrow-up.svg").size(9).text_color(t.accent + "aa"))
+                        .child(svg("mods/todos/assets/arrow-up.svg").size(9).text_color(t.accent + "aa"))
                     )
                   )
               )
@@ -2217,9 +2217,9 @@ export default class Todos extends View {
                   .hover((s) => s.bg(t.ansi3 + "33"))
                   .tooltip("Clique para gerenciar e vincular Cards")
                   .on_click((_e, cx) => this.openCardFilterModal(cx))
-                  .child(svg("mods/todos/tag.svg").size(11).text_color(t.ansi3))
+                  .child(svg("mods/todos/assets/tag.svg").size(11).text_color(t.ansi3))
                   .child(div().text_size(11.5).font_semibold().text_color(t.ansi3).child("Sem Card"))
-                  .child(svg("mods/todos/arrow-up.svg").size(9).text_color(t.ansi3))
+                  .child(svg("mods/todos/assets/arrow-up.svg").size(9).text_color(t.ansi3))
               )
             )
             .when(effectiveCards.length > 0, (b) =>
@@ -2237,7 +2237,7 @@ export default class Todos extends View {
               .on_click(async (_e, cx) => {
                 await this.runQueueCron(cx);
               })
-              .child(svg("mods/todos/sync.svg").size(11).text_color(t.ansi3))
+              .child(svg("mods/todos/assets/sync.svg").size(11).text_color(t.ansi3))
               .child(div().text_size(11).font_bold().text_color(t.ansi3).child(`Fila: ${qCount}`))
           );
         })
@@ -2254,8 +2254,8 @@ export default class Todos extends View {
           const l = this.lists[hereSlug] ?? { folder: this.here, opts: defOpts() }, o = l.opts;
           const logTip = `Log: os agentes registram automaticamente o que você pedir na lista de tarefas${o.sync ? " e no TODO.md" : ""}`;
           const syncTip = `Sync: sincroniza as tarefas automaticamente em tempo real com o arquivo TODO.md do projeto`;
-          return el.child(toggle("log", "Log", "mods/todos/log.svg", o.log, logTip, (cx) => this.setOpt(l.folder, "log", !o.log, cx)))
-            .child(toggle("link", "Sync", "mods/todos/sync.svg", o.sync, syncTip, (cx) => this.setOpt(l.folder, "sync", !o.sync, cx)));
+          return el.child(toggle("log", "Log", "mods/todos/assets/log.svg", o.log, logTip, (cx) => this.setOpt(l.folder, "log", !o.log, cx)))
+            .child(toggle("link", "Sync", "mods/todos/assets/sync.svg", o.sync, syncTip, (cx) => this.setOpt(l.folder, "sync", !o.sync, cx)));
         }))
       .when(picks.length > 0, (el) => el.child(pickBar()))
       // Custom Card Filter Notification Banner
@@ -2269,7 +2269,7 @@ export default class Todos extends View {
             .bg(t.ansi4 + "15")
             .border_b(1)
             .border_color(t.ansi4 + "33")
-            .child(svg("mods/todos/tag.svg").size(11).text_color(t.ansi4))
+            .child(svg("mods/todos/assets/tag.svg").size(11).text_color(t.ansi4))
             .child(
               div()
                 .text_size(11)
@@ -2291,7 +2291,7 @@ export default class Todos extends View {
                 .hover((s) => s.bg(t.accent + "38"))
                 .tooltip(`Restaurar visualização dos cards vinculados ao Space ${activeSpace?.name || ""}`)
                 .on_click((_e, cx) => this.resetCardFilterToSpace(cx))
-                .child(svg("mods/todos/star.svg").size(9).text_color(t.accent))
+                .child(svg("mods/todos/assets/star.svg").size(9).text_color(t.accent))
                 .child(div().text_size(10.5).font_semibold().text_color(t.accent).child(`← Voltar para o Space (${activeSpace?.name || "Space"})`)),
             ),
         ),
@@ -2300,7 +2300,7 @@ export default class Todos extends View {
       .when(!this.ruleOk, (el) => el.child(h_flex().id("todo-setup").mx(8).mb(4).px(10).py(6).gap(8).items_center().rounded(8).cursor_pointer()
         .bg(t.accent + "1f").hover((s) => s.bg(t.accent + "33")).text_size(12).text_color(t.foreground)
         .on_click((_e, cx) => this.setUpAgents(cx))
-        .child(svg("mods/todos/bot.svg").size(13).flex_none().text_color(t.accent))
+        .child(svg("mods/todos/assets/bot.svg").size(13).flex_none().text_color(t.accent))
         .child(div().flex_1().min_w(0).child("Permitir que agentes mantenham estas tarefas"))
         .child(div().flex_none().text_size(11.5).text_color(t.accent).child("Configurar"))))
       .child(
@@ -2312,7 +2312,7 @@ export default class Todos extends View {
                 .child(
                   div().size(44).rounded(22).bg(t.ansi3 + "1f").border_1().border_color(t.ansi3 + "55")
                     .flex().items_center().justify_center()
-                    .child(svg("mods/todos/tag.svg").size(20).text_color(t.ansi3))
+                    .child(svg("mods/todos/assets/tag.svg").size(20).text_color(t.ansi3))
                 )
                 .child(div().font_bold().text_size(14).text_color(t.foreground).child("Nenhum Card / Grupo selecionado"))
                 .child(
@@ -2330,14 +2330,14 @@ export default class Todos extends View {
                             openOverlay({ mod: "space-card", kind: "dialog", width: 460, height: 420, props: { space: s.id, folder: s.folder } });
                           }
                         })
-                        .child(svg("mods/todos/star.svg").size(12).text_color("#ffffff"))
+                        .child(svg("mods/todos/assets/star.svg").size(12).text_color("#ffffff"))
                         .child(div().text_size(12).font_semibold().text_color("#ffffff").child("Vincular ao Space")),
                     )
                     .child(
                       h_flex().id("btn-prompt-browse-cards").h(32).px(12).rounded(7).cursor_pointer().items_center().gap(5)
                         .bg(t.raised).border_1().border_color(t.border).hover((s) => s.bg(t.hover))
                         .on_click((_e, cx) => this.openCardFilterModal(cx))
-                        .child(svg("mods/todos/tag.svg").size(12).text_color(t.ansi4))
+                        .child(svg("mods/todos/assets/tag.svg").size(12).text_color(t.ansi4))
                         .child(div().text_size(12).font_semibold().text_color(t.foreground).child("Buscar outros Cards")),
                     ),
                 )
@@ -2358,7 +2358,7 @@ export default class Todos extends View {
                     .child(
                       div().size(40).rounded(20).bg(t.raised).border_1().border_color(t.border)
                         .flex().items_center().justify_center()
-                        .child(svg("mods/todos/star.svg").size(18).text_color(t.accent))
+                        .child(svg("mods/todos/assets/star.svg").size(18).text_color(t.accent))
                     )
                     .child(div().font_semibold().text_size(13).text_color(t.foreground).child(`Nenhuma tarefa para ${effectiveCards.map(c => "#" + c).join(", ")}`))
                     .child(div().text_size(11.5).text_color(t.dim).child("Crie a primeira tarefa deste Card"))
@@ -2391,7 +2391,7 @@ export default class Todos extends View {
                   .when((this.hover === `file:${i}` || this.startFor === `file:${i}`) && this.agentChoices.length > 0, (fel) => fel.child(div().id(`fstart-${i}`).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
                     .when(this.startFor === `file:${i}`, (fel2) => fel2.bg(t.selected))
                     .hover((x) => x.bg(t.raised)).on_click((_e, cx) => { this.pickOpen = false; this.startFor = this.startFor === `file:${i}` ? null : `file:${i}`; cx.notify(); })
-                    .child(svg("mods/todos/bot.svg").size(12).text_color(t.muted))))
+                    .child(svg("mods/todos/assets/bot.svg").size(12).text_color(t.muted))))
                   .when(this.hover === `file:${i}`, (fel) => fel.child(div().id(`skip-${i}`).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
                     .hover((x) => x.bg(t.raised)).tooltip(`Remover de ${fromFile.file ?? "TODO.md"}`).on_click((_e, cx) => this.dropFromFile(focusFolder, text, cx))
                     .child(svg("mods/workspace-chrome/x.svg").size(11).text_color(t.muted)))),
