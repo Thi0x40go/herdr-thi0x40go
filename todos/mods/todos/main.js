@@ -120,16 +120,11 @@ const THERE_WRITE = `${THERE_DIR}; f="$d/$1.md"; mkdir -p "$d" || exit 1
 if [ -e "$f" ]; then [ "$(cat "$f")" = "$(printf %s "$3")" ] || exit 3; elif [ -n "$4" ]; then exit 3; fi
 printf %s "$2" > "$f.tmp" && mv "$f.tmp" "$f"`;
 const toFile = () => {};
-// Each project's switches, kept in its list file ("<!-- log: off -->",
-// "<!-- sync: on -->"; `todo log|sync on|off` writes the same): Log, whether
-// agents add what's asked for (on unless off); Sync, whether the project's
-// TODO.md follows what's added, edited or deleted here (off unless on).
-const SYNCED = new Set(); // folders with Sync on
 const slugOf = (folder) => folder.replace(/\/+$/, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const ITEM = /^- \[( |x)\] (.*)$/;
 // A click that picks rather than acts, as in the over9k sidebar.
-// Log and Sync for a project that never set them: Options › To-do.
-const defOpts = () => { const o = shared("sidebar.options") ?? {}; return { log: o.todoLog !== false, sync: o.todoSync === true }; };
+// Log for a project that never set it: Options › To-do.
+const defOpts = () => { const o = shared("sidebar.options") ?? {}; return { log: o.todoLog !== false }; };
 const multi = (e) => Boolean(e?.modifiers && (e.modifiers.shift || e.modifiers.platform || e.modifiers.control));
 const stamp = () => `${today()} ${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
 const DAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
@@ -652,13 +647,8 @@ export default class Todos extends View {
       const { folder, items, skipped, opts } = parse(raw);
       if (folder) lists[f.slice(0, -3)] = { folder, items, skipped, opts, raw };
     }
-    // A list that changed: its TODO.md is read again before suggesting from it
-    // (an agent's edit reaches TODO.md a moment after the list).
-    for (const [slug, l] of Object.entries(lists)) if (this.lists?.[slug]?.raw !== l.raw) { this.fileAt[l.folder] = 0; this.fileStale[l.folder] = true; }
     for (const [k, l] of Object.entries(this.lists ?? {})) if (l.machine) lists[k] = l;
     this.lists = lists;
-    SYNCED.clear();
-    for (const l of Object.values(lists)) if (l.opts?.sync) SYNCED.add(l.folder);
     await this.loadRemoteLists(cx);
     cx.notify();
   }
@@ -697,7 +687,6 @@ export default class Todos extends View {
           if (!this.lists[slug]) {
             this.lists[slug] = listObj;
           }
-          if (p.opts?.sync) SYNCED.add(p.folder); else SYNCED.delete(p.folder);
           changed = true;
         }
       }
@@ -720,8 +709,6 @@ export default class Todos extends View {
       const listObj = { ...p, raw, machine: m, slug: slugOf(folder) };
       this.lists[key] = listObj;
       if (!this.lists[slugOf(folder)]) this.lists[slugOf(folder)] = listObj;
-      this.fileAt[p.folder] = 0; this.fileStale[p.folder] = true;
-      if (p.opts?.sync) SYNCED.add(p.folder); else SYNCED.delete(p.folder);
     } else {
       delete this.lists[key];
     }
@@ -822,13 +809,11 @@ export default class Todos extends View {
       this.lists[key] = listObj;
       this.lists[realSlug] = listObj;
       this.lists[slug] = listObj;
-      if (opts.sync) SYNCED.add(folder); else SYNCED.delete(folder);
       return cx.notify();
     }
     try {
       await writeTextFile(path, text, old);
       this.lists[slug] = { folder, items, skipped, opts, raw: text };
-      if (opts.sync) SYNCED.add(folder); else SYNCED.delete(folder);
     } catch {
       await this.load(cx); // an agent changed it meanwhile: show theirs
     }
@@ -1737,8 +1722,7 @@ export default class Todos extends View {
         )
         .child(div().font_semibold().text_color(color ?? (on ? t.foreground : t.muted)).child(label))
         .when(n != null, (el) => el.child(div().text_size(10.5).text_color(t.dim).child(String(n))))
-        .when(Boolean(o?.log), (el) => el.child(svg("mods/todos/assets/log.svg").size(11).flex_none().text_color(t.dim)))
-        .when(Boolean(o?.sync), (el) => el.child(svg("mods/todos/assets/sync.svg").size(11).flex_none().text_color(t.dim)));
+        .when(Boolean(o?.log), (el) => el.child(svg("mods/todos/assets/log.svg").size(11).flex_none().text_color(t.dim)));
     };
 
     // A to-do, as the sidebar's agent rows: its circle, the text on one line
@@ -2208,13 +2192,11 @@ export default class Todos extends View {
             .child(svg("mods/workspace-chrome/plus.svg").size(11).text_color("#ffffff"))
             .child(div().text_size(11.5).font_semibold().text_color("#ffffff").child("Nova Tarefa"))
         )
-        // Log and Sync for the project you're in (whichever tab shows).
+        // Log for the project you're in (whichever tab shows).
         .when(hereOk, (el) => {
           const l = this.lists[hereSlug] ?? { folder: this.here, opts: defOpts() }, o = l.opts;
-          const logTip = `Log: os agentes registram automaticamente o que você pedir na lista de tarefas${o.sync ? " e no TODO.md" : ""}`;
-          const syncTip = `Sync: sincroniza as tarefas automaticamente em tempo real com o arquivo TODO.md do projeto`;
-          return el.child(toggle("log", "Log", "mods/todos/assets/log.svg", o.log, logTip, (cx) => this.setOpt(l.folder, "log", !o.log, cx)))
-            .child(toggle("link", "Sync", "mods/todos/assets/sync.svg", o.sync, syncTip, (cx) => this.setOpt(l.folder, "sync", !o.sync, cx)));
+          const logTip = "Log: os agentes registram automaticamente o que você pedir na lista de tarefas";
+          return el.child(toggle("log", "Log", "mods/todos/assets/log.svg", o.log, logTip, (cx) => this.setOpt(l.folder, "log", !o.log, cx)));
         }))
       .when(picks.length > 0, (el) => el.child(pickBar()))
       // Custom Card Filter Notification Banner
@@ -2327,7 +2309,7 @@ export default class Todos extends View {
                         .hover((s) => s.bg(t.accent + "33"))
                         .on_click((_e, cx) => this.openCreateModal(cx))
                         .child(svg("mods/workspace-chrome/plus.svg").size(11).text_color(t.accent))
-                        .child(div().text_size(11.5).font_semibold().text_color(t.accent).child(`+ Nova Tarefa em #${effectiveCards[0]}`))
+                        .child(div().text_size(11.5).font_semibold().text_color(t.accent).child(`Nova Tarefa em #${effectiveCards[0]}`))
                     )
                 )
               )

@@ -10,7 +10,7 @@ export const PARTS = { morning: "09:00", noon: "12:00", midday: "12:00", afterno
 
 export const defOpts = () => {
   const o = shared("sidebar.options") ?? {};
-  return { log: o.todoLog !== false, sync: o.todoSync === true };
+  return { log: o.todoLog !== false };
 };
 
 export const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -214,7 +214,6 @@ export const line = (i) => {
 export const serialize = (folder, items, skipped = [], opts = {}) => `---
 folder: ${folder}
 log: ${opts.log ? "on" : "off"}
-sync: ${opts.sync ? "on" : "off"}
 ---
 ${skipped.map((x) => `<!-- skip: ${x.replace(/-->/g, "")} -->\n`).join("")}${items.map(line).join("\n")}${items.length ? "\n" : ""}`;
 
