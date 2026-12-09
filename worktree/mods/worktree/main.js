@@ -98,6 +98,8 @@ export default class OrchestratorWt extends View {
     this.stats = {}; // path -> { dirty, count, ahead, behind, files: [] }
     this.syncState = {}; // path -> { busy, error, ok }
     this.selectedWt = null; // wt selecionado para ver diff
+    this.removing = {}; // path -> "confirm" | "busy"
+    this.cleanup = null; // null | { paths: [...] } aguardando confirmação
     this.diffFiles = [];
     this.diffText = "";
     this.diffLoading = false;
@@ -423,6 +425,7 @@ export default class OrchestratorWt extends View {
             files: dirtyFiles,
             ahead,
             behind,
+            abOk: abRes.code === 0 && Boolean(abRes.stdout.trim()),
           };
         }
       } catch {}
@@ -513,6 +516,85 @@ export default class OrchestratorWt extends View {
       }
       this.diffLoading = false;
       cx.notify();
+    });
+  }
+
+  // LazyVim (o ~/.config/nvim) numa aba do Herdr, já na pasta da worktree.
+  openLazyVim(wt) {
+    this.close();
+    run("terminal.open", { argv: ["nvim", "."], folder: wt.path, place: "tab", name: `nvim ${wt.branch || wt.path.split("/").pop()}` });
+  }
+
+  // Remove a worktree com `git worktree remove` (apaga a pasta e o registro no git).
+  // Sem --force: o git recusa worktree com alteração não commitada ou travada (`git worktree lock`).
+  // A branch local não é apagada (dá pra recriar a worktree a partir dela).
+  async removeWorktree(wt) {
+    const common = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: wt.path, timeout: 4000 });
+    if (common.code !== 0) return { ok: false, error: (common.stderr || "não é um repositório git").trim() };
+    const isMain = await exec("test", ["-d", `${wt.path}/.git`]);
+    if (isMain.code === 0) return { ok: false, error: "é o checkout principal do repositório, não uma worktree" };
+    const repoDir = common.stdout.trim().replace(/\/\.git\/?$/, "");
+    const r = await exec("git", ["-C", repoDir, "worktree", "remove", wt.path], { timeout: 30000 });
+    await exec("git", ["-C", repoDir, "worktree", "prune"], { timeout: 10000 });
+    return r.code === 0 ? { ok: true } : { ok: false, error: (r.stderr || r.stdout || "falhou").trim() };
+  }
+
+  askRemove(wt, cx) {
+    const st = this.removing[wt.path];
+    if (st === "busy") return;
+    if (st !== "confirm") {
+      this.removing[wt.path] = "confirm"; cx.notify();
+      cx.timer.after(4000, (cx) => { if (this.removing[wt.path] === "confirm") { delete this.removing[wt.path]; cx.notify(); } });
+      return;
+    }
+    this.removing[wt.path] = "busy"; cx.notify();
+    cx.spawn(async (cx) => {
+      const res = await this.removeWorktree(wt);
+      delete this.removing[wt.path];
+      if (res.ok) {
+        notify({ title: "Worktree removida", body: `${wt.branch || ""} · ${tilde(wt.path, this.userHome)} (branch mantida)`, level: "success", timeout: 5000 });
+        this.loadRepos(cx);
+      } else {
+        notify({ title: "Não removida", body: res.error, level: "error", timeout: 9000 });
+        cx.notify();
+      }
+    });
+  }
+
+  // Candidatas a limpeza: worktrees (não o checkout principal) sem alteração local
+  // e sem commit à frente da base remota (origin/HEAD) — cópias descartáveis.
+  cleanupCandidates() {
+    const out = [];
+    for (const r of this.repos ?? []) for (const w of r.worktrees ?? []) {
+      const st = this.stats[w.path];
+      if (!st || st.dirty || !st.abOk || (st.ahead ?? 0) > 0) continue;
+      if (!/\/worktrees\//.test(w.path) && !/\/\.herdr\//.test(w.path)) continue;
+      if (this.getAgentInWt(w.path)) continue;
+      out.push({ ...w, repo_id: r.repo_id });
+    }
+    return out;
+  }
+
+  askCleanup(cx) {
+    if (this.cleanup?.busy) return;
+    if (!this.cleanup) {
+      const list = this.cleanupCandidates();
+      if (!list.length) { notify({ title: "Nada para limpar", body: "Nenhuma worktree limpa, sem commits à frente e sem agente.", level: "info", timeout: 5000 }); return; }
+      this.cleanup = { list }; cx.notify();
+      cx.timer.after(8000, (cx) => { if (this.cleanup && !this.cleanup.busy) { this.cleanup = null; cx.notify(); } });
+      return;
+    }
+    const list = this.cleanup.list;
+    this.cleanup = { list, busy: true }; cx.notify();
+    cx.spawn(async (cx) => {
+      let ok = 0; const fails = [];
+      for (const wt of list) {
+        const res = await this.removeWorktree(wt);
+        if (res.ok) ok++; else fails.push(`${wt.branch}: ${res.error}`);
+      }
+      this.cleanup = null;
+      notify({ title: `Limpeza: ${ok} removida(s)`, body: fails.length ? `Falharam ${fails.length}:\n${fails.slice(0, 5).join("\n")}` : "Pastas e registros apagados (branches mantidas).", level: fails.length ? "warning" : "success", timeout: 9000 });
+      this.loadRepos(cx);
     });
   }
 
@@ -932,6 +1014,25 @@ export default ${JSON.stringify(CONFIG, null, 2)};
                   .child(ICON("add", 13, t.solid_foreground))
                   .child(div().child("Nova Worktree"))
               )
+              // Botão Limpar antigas (2 cliques)
+              .child(
+                h_flex()
+                  .id("btn-cleanup")
+                  .cursor_pointer()
+                  .px(8)
+                  .py(5)
+                  .gap(5)
+                  .items_center()
+                  .rounded(6)
+                  .bg(this.cleanup && !this.cleanup.busy ? (t.ansi1 || t.accent) : t.raised)
+                  .text_size(12)
+                  .text_color(this.cleanup && !this.cleanup.busy ? t.background : t.foreground)
+                  .hover((s) => s.bg(t.hover))
+                  .tooltip(this.cleanup ? this.cleanup.list.map((w) => `${w.repo_id} · ${w.branch}`).join("\n") : "Remove worktrees limpas, sem commits à frente da base e sem agente (git worktree remove + prune)")
+                  .on_click((_e, cx) => this.askCleanup(cx))
+                  .child(ICON("trash", 13, this.cleanup && !this.cleanup.busy ? t.background : t.foreground))
+                  .child(div().child(this.cleanup ? (this.cleanup.busy ? "Limpando..." : `Remover ${this.cleanup.list.length}?`) : "Limpar antigas"))
+              )
               // Botão Atualizar
               .child(
                 h_flex()
@@ -1300,11 +1401,11 @@ export default ${JSON.stringify(CONFIG, null, 2)};
         h_flex()
           .gap(6)
           .items_center()
-          // Botão Diff
-          .when(hasDirty, (el) =>
+          // Botão LazyVim (abre nvim numa aba do Herdr na worktree)
+          .when(Boolean(this.editors?.nvim), (el) =>
             el.child(
               h_flex()
-                .id(`btn-diff-${wt.path}`)
+                .id(`btn-lazyvim-${wt.path}`)
                 .cursor_pointer()
                 .px(8)
                 .py(4)
@@ -1315,13 +1416,33 @@ export default ${JSON.stringify(CONFIG, null, 2)};
                 .text_size(11.5)
                 .text_color(t.foreground)
                 .hover((s) => s.bg(t.hover))
-                .on_click((_e, cx) =>
-                  this.showDiff({ ...wt, repo_id: repoId }, cx)
-                )
-                .child(ICON("diff", 12, t.foreground))
-                .child(div().child("Diff"))
+                .on_click(() => this.openLazyVim(wt))
+                .child(ICON("code", 12, t.foreground))
+                .child(div().child("LazyVim"))
             )
           )
+          // Botão Remover (2 cliques: confirma em 4 s)
+          .when(/\/worktrees\//.test(wt.path) || /\/\.herdr\//.test(wt.path), (el) => {
+            const st = this.removing[wt.path];
+            return el.child(
+              h_flex()
+                .id(`btn-rm-${wt.path}`)
+                .cursor_pointer()
+                .px(8)
+                .py(4)
+                .gap(4)
+                .items_center()
+                .rounded(5)
+                .bg(st === "confirm" ? (t.ansi1 || t.accent) : t.raised)
+                .text_size(11.5)
+                .text_color(st === "confirm" ? t.background : t.muted)
+                .hover((s) => s.bg(st === "confirm" ? (t.ansi1 || t.accent) : t.hover).text_color(st === "confirm" ? t.background : t.foreground))
+                .tooltip(hasDirty ? "Tem alterações não commitadas: o git vai recusar" : ahead > 0 ? `${ahead} commit(s) à frente da base: confira se já subiu/mergeou` : "git worktree remove: apaga a pasta e o registro (branch mantida)")
+                .on_click((_e, cx) => this.askRemove({ ...wt, repo_id: repoId }, cx))
+                .child(ICON("trash", 12, st === "confirm" ? t.background : t.muted))
+                .when(Boolean(st), (b) => b.child(div().child(st === "busy" ? "..." : "Confirmar?")))
+            );
+          })
           // Botão Sync
           .child(
             h_flex()
